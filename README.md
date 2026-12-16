@@ -28,8 +28,11 @@ but no code is taken from it.
 3. In this folder: `./run.sh`. The first run creates `.venv`, installs the packages and downloads the two
    models (checked against their SHA-256). macOS asks to let your terminal use the camera: allow it.
 4. In Teams: *Settings > Devices > Camera* → **OBS Virtual Camera**.
-5. Step out of the frame and press `B` in the preview window (3 s countdown) for a clean empty-room plate.
-   Without one the room behind you is inpainted, which is blurrier.
+5. Press `B` in the preview window and step out of the frame within 3 s: this takes the empty-room
+   plate (it waits until nobody is in the picture). It is saved in `~/.teleport-cam/` and restored on the
+   next start if the camera still sees the same room (lighting may change; a moved camera or another
+   room is rejected). Without a plate the part of the room you have never uncovered is inpainted, which
+   cannot recover large objects behind you; the HUD warns until the room is fully known.
 
 Keys (preview window focused): `Space` teleport, `B` clean plate, `H` HUD, `Q`/`Esc` quit.
 

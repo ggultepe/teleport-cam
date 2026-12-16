@@ -26,6 +26,7 @@ from .matting import PersonMatter
 from .sprites import SpriteBank
 
 ROOT = Path(__file__).resolve().parent.parent
+PLATES = Path.home() / ".teleport-cam"
 
 
 def parse_args(argv=None):
@@ -35,6 +36,7 @@ def parse_args(argv=None):
     ap.add_argument("--input", type=Path, help="read a video file instead of the webcam")
     ap.add_argument("--output", type=Path, help="write the result to a video file")
     ap.add_argument("--trigger-at", type=float, nargs="*", default=[], help="(file input) teleport at these seconds")
+    ap.add_argument("--clean-plate-at", type=float, help="(file input) take the clean plate at this second")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--fps", type=int, default=30)
@@ -114,8 +116,12 @@ def hud(img: np.ndarray, effect: CrowTeleport, seal: SealDetector, bg: Backgroun
     for hand in seal.hands:
         for x, y in hand:
             cv2.circle(out, (int(x), int(y)), 3, (80, 220, 80), -1)
+    if countdown is None and not bg.complete:
+        s = "room not fully known: press B and step out of frame for a clean vanish"
+        cv2.putText(out, s, (12, out.shape[0] - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(out, s, (12, out.shape[0] - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 200, 255), 1, cv2.LINE_AA)
     if countdown is not None:
-        s = f"step out of frame: {countdown:.0f}"
+        s = f"step out of frame: {max(countdown, 0):.0f}"
         cv2.putText(out, s, (out.shape[1] // 2 - 200, out.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.2,
                     (255, 255, 255), 3, cv2.LINE_AA)
     return out
@@ -149,7 +155,9 @@ def main(argv=None) -> int:
         writer = cv2.VideoWriter(str(args.output), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
 
     triggers = sorted(args.trigger_at)
-    show_hud, plate_at = True, None
+    show_hud, plate_at = True, (None if live else args.clean_plate_at)
+    plate_file = PLATES / f"plate_cam{args.camera}_{W}x{H}.png"
+    restore_tried = False
     source = MattedSource(cap, matter, (W, H), live, fps)
     last, meter = None, 0.0
     try:
@@ -161,9 +169,17 @@ def main(argv=None) -> int:
             dt = 1.0 / fps if last is None or not live else max(1e-3, min(t - last, 0.1))
             last = t
             if plate_at is not None and t >= plate_at:
-                bg.capture_clean(frame)
-                plate_at = None
-                print("clean plate captured")
+                if bg.capture_clean(frame, alpha):
+                    plate_at = None
+                    print("clean plate captured")
+                    if live:
+                        bg.save(plate_file)
+                else:
+                    plate_at = t + 0.5   # still in the picture: try again shortly
+            if live and not restore_tried and t > 1.0:
+                restore_tried = True
+                if bg.restore(plate_file, frame, alpha):
+                    print(f"empty-room plate restored from {plate_file}")
             bg.update(frame, alpha)
 
             if seal is not None:

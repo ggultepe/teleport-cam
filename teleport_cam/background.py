@@ -7,6 +7,8 @@ so lighting changes in the room keep up.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 
@@ -41,11 +43,49 @@ class BackgroundModel:
         self._seen = np.maximum(self._seen, w)
         self._dirty = True
 
-    def capture_clean(self, frame: np.ndarray) -> None:
+    def capture_clean(self, frame: np.ndarray, alpha: np.ndarray | None = None) -> bool:
+        """Takes `frame` as the empty room. Refused (False) if someone is still in the picture."""
+        if alpha is not None and float((alpha > 0.5).mean()) > 0.005:
+            return False
         self._plate = frame.astype(np.float32)
         self._seen = np.ones(frame.shape[:2], np.float32)
         self._dirty = True
         self._frames_since_fill = 1 << 20
+        return True
+
+    @property
+    def complete(self) -> bool:
+        """True once every pixel of the room has been seen (clean plate, or the person moved enough)."""
+        return self.coverage > 0.995
+
+    def save(self, path: Path) -> None:
+        if self._plate is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(path), np.clip(self._plate, 0, 255).astype(np.uint8))
+
+    def restore(self, path: Path, frame: np.ndarray, alpha: np.ndarray) -> bool:
+        """Loads a saved plate if the camera still sees the same room: the visible background must
+        match it closely (lighting may drift a little; a moved camera or another room will not match)."""
+        if not path.exists():
+            return False
+        saved = cv2.imread(str(path))
+        if saved is None or saved.shape != frame.shape:
+            return False
+        visible = alpha < 0.01
+        if visible.mean() < 0.3:
+            return False
+        small = lambda im: cv2.resize(im, (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32)
+        vis = cv2.resize(visible.astype(np.uint8), (160, 90), interpolation=cv2.INTER_NEAREST).astype(bool)
+        a, b = small(frame)[vis], small(saved)[vis]
+        gain = (a.mean(axis=0) + 1) / (b.mean(axis=0) + 1)   # today's light vs the saved room's
+        if float(np.abs(a - b * gain).mean()) > 9.0:
+            return False
+        self._plate = saved.astype(np.float32) * gain
+        self._seen = np.ones(frame.shape[:2], np.float32)
+        self._dirty = True
+        self._frames_since_fill = 1 << 20
+        return True
 
     @property
     def coverage(self) -> float:
