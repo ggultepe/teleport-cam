@@ -173,7 +173,7 @@ def hud(img: np.ndarray, effect: CrowTeleport, seal: SealDetector, bg: Backgroun
         label(out, s, (12, out.shape[0] - 18), 0.7, (80, 200, 255))
     if countdown is not None:
         s = f"step out of frame: {countdown:.0f}" if countdown > 0.5 else \
-            ("hold on: room empty, capturing" if bg.capturing else "waiting for an empty, still room")
+            ("room empty: hold on, capturing" if bg.capturing else "step fully out of the camera view (B: cancel)")
         tw = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, 1.2, 2)[0][0]
         label(out, s, ((out.shape[1] - tw) // 2, out.shape[0] // 2), 1.2, (255, 255, 255), 2)
     return out
@@ -271,7 +271,7 @@ def main(argv=None) -> int:
                 if key == ord(" ") and effect.state not in (State.VANISHING, State.APPEARING):
                     effect.trigger(t, alpha)
                 if key == ord("b"):
-                    plate_at = t + 3.0
+                    plate_at = t + 3.0 if plate_at is None else None   # B again while waiting cancels
                 if key == ord("h"):
                     show_hud = not show_hud
     finally:
