@@ -225,11 +225,13 @@ def main(argv=None) -> int:
             dt = 1.0 / fps if last is None or not live else max(1e-3, min(t - last, 0.1))
             last = t
             if plate_at is not None and t >= plate_at:
-                if bg.capture_clean(frame, alpha, still_frames=max(5, int(fps))):   # ~1 s of empty, still room
+                if bg.capture_clean(frame, alpha, frames=max(5, int(fps))):   # ~1 s of empty room
                     plate_at = None
                     print("clean plate captured")
                     if live:
                         bg.save(plate_file)
+                elif live and int(t) != int(t - dt):
+                    print(f"empty-room plate: waiting ({bg.clean_status})")
             if live and not restore_tried and t > 1.0:
                 restore_tried = True
                 if bg.restore(plate_file, frame, alpha):

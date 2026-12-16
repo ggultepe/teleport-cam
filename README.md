@@ -31,8 +31,9 @@ but no code is taken from it.
    start. Pick another with `./run.sh --camera <index or part of its name>`, e.g. `--camera iPhone`.
 4. In Teams: *Settings > Devices > Camera* → **OBS Virtual Camera**.
 5. Press `B` in the preview window and step out of the frame within 3 s, leaving your chair where it
-   normally stands: this takes the empty-room plate. It waits until the picture has been empty and still
-   for a second, then takes the median of those frames, so nothing of you leaks into it. It is saved in `~/.teleport-cam/` and restored on the
+   normally stands: this takes the empty-room plate. It waits until nobody has been in the picture for a
+   second and takes the per-pixel median of those frames, so a chair still rocking or a frame where the
+   matte missed you does not get in. The terminal prints why it is still waiting. It is saved in `~/.teleport-cam/` and restored on the
    next start if the camera still sees the same room (lighting may change; a moved camera or another
    room is rejected). Without a plate the part of the room you have never uncovered is inpainted, which
    cannot recover large objects behind you; the HUD warns until the room is fully known.

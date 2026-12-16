@@ -8,6 +8,7 @@ so lighting changes in the room keep up.
 """
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import cv2
@@ -23,8 +24,9 @@ class BackgroundModel:
         self._dirty = True
         self._frames_since_fill = 0
         self._prev_small: np.ndarray | None = None   # last frame seen by update(), for motion
-        self._prev_clean: np.ndarray | None = None   # last frame seen by capture_clean()
-        self._clean_frames: list[np.ndarray] = []
+        self._clean_frames: list = []
+        self._clean_count = 0
+        self.clean_status = ""
 
     @staticmethod
     def _gray_small(frame: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -50,7 +52,9 @@ class BackgroundModel:
         # follows, a chair turning) must not become part of the room.
         g = self._gray_small(frame, w_ // 2, h // 2)
         if self._prev_small is not None:
-            motion = cv2.dilate(cv2.GaussianBlur(np.abs(g - self._prev_small), (0, 0), 2.0),
+            d = g - self._prev_small
+            d -= float(np.median(d))   # a global brightness step (exposure, lamp flicker) is not motion
+            motion = cv2.dilate(cv2.GaussianBlur(np.abs(d), (0, 0), 2.0),
                                 np.ones((9, 9), np.uint8))
             w_half *= np.clip((8.0 - motion) / 4.0, 0.0, 1.0)
         else:
@@ -63,37 +67,49 @@ class BackgroundModel:
         self._seen = np.maximum(self._seen, w)
         self._dirty = True
 
-    def capture_clean(self, frame: np.ndarray, alpha: np.ndarray | None = None, still_frames: int = 30,
+    def capture_clean(self, frame: np.ndarray, alpha: np.ndarray | None = None, frames: int = 30,
                       samples: int = 9) -> bool:
-        """Call once per frame after asking the user to leave. Returns True once the room has been empty
-        and still for `still_frames` frames in a row; the plate is then the per-pixel median of the last
-        `samples` of them (camera noise averages out, and a single bad matte cannot leak a body part in).
-        Someone in the picture or anything moving restarts the wait."""
-        g = self._gray_small(frame, 160, 90)
-        empty = alpha is None or float((alpha > 0.2).mean()) < 0.002
-        still = self._prev_clean is not None and float(np.abs(g - self._prev_clean).max()) < 14.0 \
-            and float(np.abs(g - self._prev_clean).mean()) < 1.5
-        self._prev_clean = g
-        if not (empty and still):
+        """Call once per frame after asking the user to leave. Collects frames while nobody is in the
+        picture and returns True after `frames` of them in a row; the plate is then the per-pixel median of
+        `samples` frames spread over that time, skipping pixels the matte calls person. The median drops
+        whatever is only there briefly (a swivel chair still rocking, the matte missing someone for a
+        frame) and the camera noise. Someone clearly in the picture restarts the wait."""
+        person = 0.0 if alpha is None else float((alpha > 0.5).mean())
+        self.clean_status = f"person {person * 100:.1f}% of the picture"
+        if person > 0.01:
             self._clean_frames.clear()
+            self._clean_count = 0
             return False
-        self._clean_frames.append(frame.copy())
-        if len(self._clean_frames) < still_frames:
+        self._clean_count += 1
+        step = max(1, frames // samples)
+        if self._clean_count % step == 1 or step == 1:   # keep only the frames the median will use
+            small_alpha = None if alpha is None else (alpha > 0.05).astype(np.uint8)
+            self._clean_frames.append((frame.copy(), small_alpha))
+        if self._clean_count < frames:
             return False
-        step = max(1, still_frames // samples)
-        picked = self._clean_frames[-still_frames::step][-samples:]
-        self._plate = np.median(np.stack(picked), axis=0).astype(np.float32)
-        self._seen = np.ones(frame.shape[:2], np.float32)
+        picked = self._clean_frames[-samples:]
+        stack = np.stack([f for f, _ in picked]).astype(np.float32)
+        for k, (_, al) in enumerate(picked):
+            if al is not None:
+                near = cv2.dilate(al, np.ones((25, 25), np.uint8)).astype(bool)
+                stack[k][near] = np.nan
+        with warnings.catch_warnings():   # all-NaN columns (always behind someone) are expected
+            warnings.simplefilter("ignore", RuntimeWarning)
+            med = np.nanmedian(stack, axis=0) if np.isnan(stack).any() else np.median(stack, axis=0)
+        known = ~np.isnan(med).any(axis=2)
+        plate = self._plate if self._plate is not None else stack[0]
+        self._plate = np.where(known[..., None], med, np.nan_to_num(plate)).astype(np.float32)
+        self._seen = np.where(known, 1.0, 0.0 if self._seen is None else self._seen).astype(np.float32)
         self._dirty = True
         self._frames_since_fill = 1 << 20
         self._clean_frames.clear()
-        self._prev_clean = None
+        self._clean_count = 0
         return True
 
     @property
     def capturing(self) -> int:
-        """Frames of empty, still room collected so far by capture_clean."""
-        return len(self._clean_frames)
+        """Frames of empty room counted so far by capture_clean."""
+        return self._clean_count
 
     @property
     def complete(self) -> bool:
