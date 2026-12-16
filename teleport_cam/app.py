@@ -146,25 +146,36 @@ def pick_camera(choice: str) -> tuple[int, str]:
     return usable[0] if usable else (0, "camera 0")
 
 
+def label(img: np.ndarray, text: str, org: tuple[int, int], scale: float, color, weight: int = 1) -> None:
+    """Text with a dark outline. The outline is the same glyphs shifted around, not a thicker stroke:
+    since OpenCV 5 the stroke thickness also changes letter widths, so a thick outline drifts off the text."""
+    x, y = org
+    for dx in (-2, 0, 2):
+        for dy in (-2, 0, 2):
+            if dx or dy:
+                cv2.putText(img, text, (x + dx, y + dy), cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), weight,
+                            cv2.LINE_AA)
+    cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, weight, cv2.LINE_AA)
+
+
 def hud(img: np.ndarray, effect: CrowTeleport, seal: SealDetector, bg: BackgroundModel, fps: float,
         countdown: float | None) -> np.ndarray:
     out = img.copy()
     lines = [f"{effect.state.value}  seal {seal.score:.2f}  room {bg.coverage * 100:.0f}%  {fps:.0f} fps",
              "space teleport | b clean plate | h hud | q quit"]
     for i, s in enumerate(lines):
-        cv2.putText(out, s, (12, 26 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
-        cv2.putText(out, s, (12, 26 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (240, 240, 240), 1, cv2.LINE_AA)
+        label(out, s, (12, 28 + 26 * i), 0.7, (240, 240, 240))
     for hand in seal.hands:
         for x, y in hand:
             cv2.circle(out, (int(x), int(y)), 3, (80, 220, 80), -1)
     if countdown is None and not bg.complete:
         s = "room not fully known: press B and step out of frame for a clean vanish"
-        cv2.putText(out, s, (12, out.shape[0] - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
-        cv2.putText(out, s, (12, out.shape[0] - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 200, 255), 1, cv2.LINE_AA)
+        label(out, s, (12, out.shape[0] - 18), 0.7, (80, 200, 255))
     if countdown is not None:
-        s = f"step out of frame: {max(countdown, 0):.0f}"
-        cv2.putText(out, s, (out.shape[1] // 2 - 200, out.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.2,
-                    (255, 255, 255), 3, cv2.LINE_AA)
+        s = f"step out of frame: {countdown:.0f}" if countdown > 0.5 else \
+            ("hold on: room empty, capturing" if bg.capturing else "waiting for an empty, still room")
+        tw = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, 1.2, 2)[0][0]
+        label(out, s, ((out.shape[1] - tw) // 2, out.shape[0] // 2), 1.2, (255, 255, 255), 2)
     return out
 
 
@@ -214,13 +225,11 @@ def main(argv=None) -> int:
             dt = 1.0 / fps if last is None or not live else max(1e-3, min(t - last, 0.1))
             last = t
             if plate_at is not None and t >= plate_at:
-                if bg.capture_clean(frame, alpha):
+                if bg.capture_clean(frame, alpha, still_frames=max(5, int(fps))):   # ~1 s of empty, still room
                     plate_at = None
                     print("clean plate captured")
                     if live:
                         bg.save(plate_file)
-                else:
-                    plate_at = t + 0.5   # still in the picture: try again shortly
             if live and not restore_tried and t > 1.0:
                 restore_tried = True
                 if bg.restore(plate_file, frame, alpha):
