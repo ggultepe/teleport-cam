@@ -173,9 +173,12 @@ def hud(img: np.ndarray, effect: CrowTeleport, seal: SealDetector, bg: Backgroun
         label(out, s, (12, out.shape[0] - 18), 0.7, (80, 200, 255))
     if countdown is not None:
         s = f"step out of frame: {countdown:.0f}" if countdown > 0.5 else \
-            ("room empty: hold on, capturing" if bg.capturing else "step fully out of the camera view (B: cancel)")
+            ("hold on, capturing the room" if bg.capturing else "step fully out of the camera view (B: cancel)")
         tw = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, 1.2, 2)[0][0]
         label(out, s, ((out.shape[1] - tw) // 2, out.shape[0] // 2), 1.2, (255, 255, 255), 2)
+        if countdown <= 0.5 and bg.clean_status:
+            tw = cv2.getTextSize(bg.clean_status, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1)[0][0]
+            label(out, bg.clean_status, ((out.shape[1] - tw) // 2, out.shape[0] // 2 + 40), 0.7, (200, 230, 255))
     return out
 
 

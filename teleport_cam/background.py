@@ -26,6 +26,7 @@ class BackgroundModel:
         self._prev_small: np.ndarray | None = None   # last frame seen by update(), for motion
         self._clean_frames: list = []
         self._clean_count = 0
+        self._clean_ref: np.ndarray | None = None
         self.clean_status = ""
 
     @staticmethod
@@ -75,16 +76,40 @@ class BackgroundModel:
         whatever is only there briefly (a swivel chair still rocking, the matte missing someone for a
         frame) and the camera noise. Someone clearly in the picture restarts the wait."""
         person = 0.0 if alpha is None else float((alpha > 0.5).mean())
-        self.clean_status = f"person {person * 100:.1f}% of the picture"
+        static_shape = False
         if person > 0.01:
-            self._clean_frames.clear()
-            self._clean_count = 0
-            return False
+            # Something the matte calls a person is there. An empty office chair often is one (headrest and
+            # back look like head and shoulders). Nobody can hold perfectly still for two seconds, a chair
+            # can: if the shape has not changed at all since it was first seen, it is part of the room.
+            g = self._gray_small(frame, 160, 90)
+            m = cv2.resize(alpha, (160, 90), interpolation=cv2.INTER_AREA) > 0.5
+            if self._clean_ref is None or not m.any():
+                self._clean_ref = g
+                self._clean_frames.clear()
+                self._clean_count = 0
+                self.clean_status = f"someone in view ({person * 100:.0f}% of the picture)"
+                return False
+            gain = float(np.median((g + 1.0) / (self._clean_ref + 1.0)))   # exposure / lamp flicker is
+            d = np.abs(g - self._clean_ref * gain)[m]                         # not movement
+            # Measured on a user sitting quietly: over 2 s the 99th percentile change inside them is 28-66
+            # grey levels; a chair stays within the camera noise (a few levels).
+            if float(d.mean()) > 1.5 or float(np.percentile(d, 99)) > 8.0:
+                self._clean_ref = g
+                self._clean_frames.clear()
+                self._clean_count = 0
+                self.clean_status = f"someone in view ({person * 100:.0f}% of the picture, moving)"
+                return False
+            static_shape = True
+            frames *= 2   # be sure it is really not a person sitting still
+            self.clean_status = f"a still person-like shape ({person * 100:.0f}%): taking it as part of the room"
+        else:
+            self._clean_ref = None
+            self.clean_status = "room empty"
         self._clean_count += 1
         step = max(1, frames // samples)
         if self._clean_count % step == 1 or step == 1:   # keep only the frames the median will use
-            small_alpha = None if alpha is None else (alpha > 0.05).astype(np.uint8)
-            self._clean_frames.append((frame.copy(), small_alpha))
+            keep_out = None if (alpha is None or static_shape) else (alpha > 0.05).astype(np.uint8)
+            self._clean_frames.append((frame.copy(), keep_out))
         if self._clean_count < frames:
             return False
         picked = self._clean_frames[-samples:]
@@ -104,6 +129,7 @@ class BackgroundModel:
         self._frames_since_fill = 1 << 20
         self._clean_frames.clear()
         self._clean_count = 0
+        self._clean_ref = None
         return True
 
     @property

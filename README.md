@@ -33,7 +33,9 @@ but no code is taken from it.
 5. Press `B` in the preview window and step out of the frame within 3 s, leaving your chair where it
    normally stands: this takes the empty-room plate. It waits until nobody has been in the picture for a
    second and takes the per-pixel median of those frames, so a chair still rocking or a frame where the
-   matte missed you does not get in. The terminal prints why it is still waiting. It is saved in `~/.teleport-cam/` and restored on the
+   matte missed you does not get in. An empty office chair can look like a person to the matte; a
+   person-like shape that stays perfectly still for two seconds is taken as part of the room. The
+   preview shows why it is still waiting. It is saved in `~/.teleport-cam/` and restored on the
    next start if the camera still sees the same room (lighting may change; a moved camera or another
    room is rejected). Without a plate the part of the room you have never uncovered is inpainted, which
    cannot recover large objects behind you; the HUD warns until the room is fully known.
