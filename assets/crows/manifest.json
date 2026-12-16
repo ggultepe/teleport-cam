@@ -1,0 +1,109 @@
+{
+  "sprite_size": [
+    256,
+    256
+  ],
+  "frames_per_cycle": 12,
+  "yaws": [
+    0,
+    45,
+    90,
+    135,
+    180,
+    225,
+    270,
+    315
+  ],
+  "elevations": [
+    0,
+    35
+  ],
+  "yaw_convention": "degrees; 0 = flying to image right, 90 = away from the camera, 180 = left, 270 = towards the camera",
+  "elevation_convention": "camera this many degrees below the bird, looking up; 0 = camera level",
+  "frame_convention": "f00 = wings at the top, f01-f05 = downstroke (primaries spread), f06 = bottom, f07-f11 = folded upstroke",
+  "file_pattern": "flight/e{elev}_y{yaw:03d}_f{frame:02d}.png",
+  "alpha": "straight",
+  "metres_per_pixel": 0.004735764814540744,
+  "wingspan_m": 0.9698846340179443,
+  "body_length_m": 0.48,
+  "wingspan_px": 204.8,
+  "anchor_px": {
+    "e0": {
+      "y000": [
+        128.0,
+        128.0
+      ],
+      "y045": [
+        128.0,
+        128.0
+      ],
+      "y090": [
+        128.0,
+        128.0
+      ],
+      "y135": [
+        128.0,
+        128.0
+      ],
+      "y180": [
+        128.0,
+        128.0
+      ],
+      "y225": [
+        128.0,
+        128.0
+      ],
+      "y270": [
+        128.0,
+        128.0
+      ],
+      "y315": [
+        128.0,
+        128.0
+      ]
+    },
+    "e35": {
+      "y000": [
+        128.0,
+        128.0
+      ],
+      "y045": [
+        128.0,
+        128.0
+      ],
+      "y090": [
+        128.0,
+        128.0
+      ],
+      "y135": [
+        128.0,
+        128.0
+      ],
+      "y180": [
+        128.0,
+        128.0
+      ],
+      "y225": [
+        128.0,
+        128.0
+      ],
+      "y270": [
+        128.0,
+        128.0
+      ],
+      "y315": [
+        128.0,
+        128.0
+      ]
+    }
+  },
+  "anchor_note": "body centre (between the shoulders), [x, y] from the top-left; identical for every frame of the cycle",
+  "feathers": {
+    "count": 8,
+    "size": [
+      128,
+      128
+    ],
+    "file_pattern": "feathers/feather_{i}.png"
+  }
+}
