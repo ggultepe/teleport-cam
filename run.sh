@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # Trust the system certificate store (macOS keychain) instead of uv's bundled list, so downloads work
 # behind company proxies that re-sign HTTPS with their own root certificate.
-export UV_NATIVE_TLS=1
+export UV_SYSTEM_CERTS=1
 
 if ! command -v uv >/dev/null 2>&1; then
   echo "uv is not installed. Install it (no admin rights needed) with:"
