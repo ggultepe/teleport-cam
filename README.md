@@ -27,6 +27,8 @@ but no code is taken from it.
 2. Install uv (no admin rights needed): `curl -LsSf https://astral.sh/uv/install.sh | sh`
 3. In this folder: `./run.sh`. The first run creates `.venv`, installs the packages and downloads the two
    models (checked against their SHA-256). macOS asks to let your terminal use the camera: allow it.
+   It uses the built-in camera and never the OBS Virtual Camera; the cameras it found are printed at
+   start. Pick another with `./run.sh --camera <index or part of its name>`, e.g. `--camera iPhone`.
 4. In Teams: *Settings > Devices > Camera* → **OBS Virtual Camera**.
 5. Press `B` in the preview window and step out of the frame within 3 s: this takes the empty-room
    plate (it waits until nobody is in the picture). It is saved in `~/.teleport-cam/` and restored on the

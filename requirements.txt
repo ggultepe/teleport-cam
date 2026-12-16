@@ -1,5 +1,5 @@
 numpy>=1.26
-opencv-contrib-python>=4.9
+opencv-contrib-python>=5.0
 mediapipe>=0.10.14
 onnxruntime>=1.17
 pyvirtualcam>=0.11

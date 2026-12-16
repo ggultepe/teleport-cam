@@ -1,6 +1,6 @@
 """teleport-cam: webcam -> crow teleport effect -> OBS Virtual Camera -> Teams.
 
-Live:      python -m teleport_cam                     (camera 0, sends to the OBS virtual camera)
+Live:      python -m teleport_cam                     (built-in camera, sends to the OBS virtual camera)
 Offline:   python -m teleport_cam --input clip.mp4 --output out.mp4 --trigger-at 2.0 5.5
 
 Keys in the preview window: Space = teleport, B = take a clean plate (3 s countdown, step out of
@@ -27,12 +27,14 @@ from .sprites import SpriteBank
 
 ROOT = Path(__file__).resolve().parent.parent
 PLATES = Path.home() / ".teleport-cam"
+PREVIEW_WIDTH = 960   # preview only; the virtual camera always gets the full frame
 
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="teleport-cam", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--camera", type=int, default=0, help="webcam index (default 0)")
+    ap.add_argument("--camera", default="auto",
+                    help="camera index or part of its name, e.g. 'MacBook' (default: the built-in camera)")
     ap.add_argument("--input", type=Path, help="read a video file instead of the webcam")
     ap.add_argument("--output", type=Path, help="write the result to a video file")
     ap.add_argument("--trigger-at", type=float, nargs="*", default=[], help="(file input) teleport at these seconds")
@@ -105,6 +107,45 @@ class MattedSource:
         self._stop = True
 
 
+SKIP_CAMERAS = ("obs", "virtual")   # our own output: reading it back would loop the picture
+PREFER_CAMERAS = ("macbook", "facetime", "built-in", "integrated")
+
+
+def list_cameras() -> list[tuple[int, str]]:
+    """(index, name) of the cameras OpenCV can open, in its own index order (empty if it cannot tell)."""
+    try:
+        devices = cv2.videoio_registry.enumerateDevices(cv2.CAP_ANY)
+    except (AttributeError, cv2.error):
+        return []
+    seen, out = set(), []
+    for d in devices:
+        if d.cam_idx not in seen:
+            seen.add(d.cam_idx)
+            out.append((int(d.cam_idx), d.cam_name or f"camera {d.cam_idx}"))
+    return out
+
+
+def pick_camera(choice: str) -> tuple[int, str]:
+    """Resolve --camera to (index, name). 'auto' takes the built-in camera and never the OBS virtual
+    camera; Continuity Camera (an iPhone) is only used when nothing else is there or when asked for."""
+    cams = list_cameras()
+    if cams:
+        print("cameras: " + ", ".join(f"{i}: {n}" for i, n in cams))
+    if choice.isdigit():
+        idx = int(choice)
+        return idx, dict(cams).get(idx, f"camera {idx}")
+    if choice != "auto":
+        for i, n in cams:
+            if choice.lower() in n.lower():
+                return i, n
+        raise SystemExit(f"no camera matches '{choice}'")
+    usable = [(i, n) for i, n in cams if not any(k in n.lower() for k in SKIP_CAMERAS)]
+    for i, n in usable:
+        if any(k in n.lower() for k in PREFER_CAMERAS):
+            return i, n
+    return usable[0] if usable else (0, "camera 0")
+
+
 def hud(img: np.ndarray, effect: CrowTeleport, seal: SealDetector, bg: BackgroundModel, fps: float,
         countdown: float | None) -> np.ndarray:
     out = img.copy()
@@ -131,7 +172,10 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     W, H = args.width, args.height
     live = args.input is None
-    cap = cv2.VideoCapture(args.camera if live else str(args.input))
+    cam_idx, cam_name = pick_camera(args.camera) if live else (0, "")
+    if live:
+        print(f"using camera {cam_idx}: {cam_name}  (choose another with --camera <index or name>)")
+    cap = cv2.VideoCapture(cam_idx if live else str(args.input))
     if live:
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, W)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, H)
@@ -156,7 +200,8 @@ def main(argv=None) -> int:
 
     triggers = sorted(args.trigger_at)
     show_hud, plate_at = True, (None if live else args.clean_plate_at)
-    plate_file = PLATES / f"plate_cam{args.camera}_{W}x{H}.png"
+    cam_key = "".join(c if c.isalnum() else "_" for c in cam_name.lower()).strip("_") or f"cam{cam_idx}"
+    plate_file = PLATES / f"plate_{cam_key}_{W}x{H}.png"
     restore_tried = False
     source = MattedSource(cap, matter, (W, H), live, fps)
     last, meter = None, 0.0
@@ -206,7 +251,11 @@ def main(argv=None) -> int:
             if not args.no_preview:
                 meter = 0.9 * meter + 0.1 * (1.0 / dt)
                 countdown = None if plate_at is None else plate_at - t
-                cv2.imshow("teleport-cam", hud(out, effect, detector, bg, meter, countdown) if show_hud else out)
+                view = hud(out, effect, detector, bg, meter, countdown) if show_hud else out
+                if view.shape[1] > PREVIEW_WIDTH:   # an oversized window gets rescaled by macOS and ghosts
+                    view = cv2.resize(view, (PREVIEW_WIDTH, view.shape[0] * PREVIEW_WIDTH // view.shape[1]),
+                                      interpolation=cv2.INTER_AREA)
+                cv2.imshow("teleport-cam", view)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
                     break
